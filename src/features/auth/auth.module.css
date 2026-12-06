@@ -10,9 +10,14 @@
 .tabs button[aria-pressed="true"] { background: #101119; color: white; }
 .form { display: grid; gap: 24px; margin-top: 56px; }
 .signup { margin-top: 34px; }
-.form > label { display: block; color: #858d99; font-size: 16px; text-transform: uppercase; }
+.form > label, .passwordField > label { display: block; color: #858d99; font-size: 16px; text-transform: uppercase; }
 .form > label > span { text-transform: none; color: #555c69; }
-.form > label > input { box-sizing: border-box; display: block; width: 100%; height: 57px; margin-top: 10px; padding: 0 22px; border: 1px solid #252b39; border-radius: 17px; color: white; background: #050505; font-size: 19px; }
+.form > label > input, .passwordInput > input { box-sizing: border-box; display: block; width: 100%; height: 57px; margin-top: 10px; padding: 0 22px; border: 1px solid #252b39; border-radius: 17px; color: white; background: #050505; font-size: 19px; }
+.passwordInput { position: relative; }
+.passwordInput > input { padding-inline-end: 58px; }
+.passwordInput > input::-ms-reveal { display: none; }
+.passwordToggle { position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: #a0a5af; }
+.passwordToggle:hover, .passwordToggle:focus-visible { background: #252b39; color: white; }
 .form input::placeholder { color: #a0a5af; }
 .form input:autofill { color: #080b11; background: #e8f0ff; }
 .formOptions { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: #858d99; font-size: 16px; }

@@ -70,13 +70,13 @@ export function AccountProfile({ profile, openDeposit = false }) {
 
       <p className={styles.tradeHelp}>Closing adds the trade amount plus realized and unrealized PNL to your available balance.</p>
       <div className={styles.tableScroll}><table>
-        <thead><tr><th>Coin</th><th>Entry price</th><th>Amount USD</th><th>Realized PNL</th><th>Unrealized PNL</th><th>Status / Action</th></tr></thead>
+        <thead><tr><th>Coin</th><th>Entry price</th><th>Amount USD</th><th>UnRealized PNL</th><th>Realized PNL</th><th>Status / Action</th></tr></thead>
         <tbody>{account.purchases?.length ? account.purchases.map((trade) => <tr key={trade.id}>
           <td>{trade.coinName}<br /><small>{new Intl.NumberFormat("en-US", { maximumSignificantDigits: 10 }).format(trade.quantity)} {trade.symbol}</small></td>
           <td>{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: 8 }).format(trade.priceUsd)}</td>
-          <td>{money(trade.amount)}</td><td className={pnlClass(trade.realizedPnl)}>{signedMoney(trade.realizedPnl ?? 0)}</td><td className={pnlClass(trade.unrealizedPnl)}>{signedMoney(trade.unrealizedPnl ?? 0)}</td><td><div className={styles.tradeActions}><span className={trade.status === "closed" ? styles.closedTrade : styles.openTrade}>{trade.status === "closed" ? "Closed" : "Open"}</span>
+          <td>{money(trade.amount)}</td><td className={pnlClass(trade.unrealizedPnl)}>{signedMoney(trade.unrealizedPnl ?? 0)}</td><td className={pnlClass(trade.realizedPnl)}>{signedMoney(trade.realizedPnl ?? 0)}</td><td><div className={styles.tradeActions}><span className={trade.status === "closed" ? styles.closedTrade : styles.openTrade}>{trade.status === "closed" ? "Closed" : "Open"}</span>
 
-          {trade.status !== "closed" && <button type="button" disabled={Boolean(pendingTrade)} className={styles.closeButton} onClick={() => changeTradeStatus(trade)} aria-label={"Close " + trade.coinName + " trade"}>{pendingTrade === trade.id ? "Closing..." : "Close"}</button>}
+            {trade.status !== "closed" && <button type="button" disabled={Boolean(pendingTrade)} className={styles.closeButton} onClick={() => changeTradeStatus(trade)} aria-label={"Close " + trade.coinName + " trade"}>{pendingTrade === trade.id ? "Closing..." : "Close"}</button>}
 
           </div></td>
         </tr>) : <tr><td colSpan={6}><div className={styles.empty}><BriefcaseBusiness size={56} aria-hidden="true" /><p>No trades active.</p></div></td></tr>}</tbody>
