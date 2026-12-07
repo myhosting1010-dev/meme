@@ -9,16 +9,26 @@ export const tradeStatusSchema = z.object({
 
 export const userTradeStatusSchema = tradeStatusSchema.omit({ userId: true }).extend({ status: z.literal("closed") }).strict();
 
+export function tradePnlForStatus({ status, realizedPnl = 0, unrealizedPnl = 0 }) {
+  realizedPnl ??= 0;
+  unrealizedPnl ??= 0;
+  return status === "closed"
+    ? { realizedPnl: realizedPnl + unrealizedPnl, unrealizedPnl: 0 }
+    : { realizedPnl, unrealizedPnl };
+}
+
 export function tradeStatusUpdate({ userId, tradeId, version, status, amount, realizedPnl = 0, unrealizedPnl = 0, pnlVersion = 0, settledAmount, adminId }) {
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Invalid trade amount.");
   const closing = status === "closed";
   if (![realizedPnl, unrealizedPnl].every(Number.isSafeInteger)) throw new Error("Invalid trade PNL.");
+  const pnl = tradePnlForStatus({ status, realizedPnl, unrealizedPnl });
   // BigInt avoids rounding intermediate sums when signed PNL values cancel out.
   const settlement = closing ? Number(BigInt(amount) + BigInt(realizedPnl) + BigInt(unrealizedPnl)) : (settledAmount ?? amount);
   if (!Number.isSafeInteger(settlement)) throw new Error("Trade settlement is too large.");
+  if (!Number.isSafeInteger(pnl.realizedPnl)) throw new Error("Realized PNL is too large.");
   const balanceChange = closing ? settlement : -settlement;
   return {
-    settlement, balanceChange,
+    settlement, balanceChange, pnl,
     filter: {
       _id: userId,
       balance: { $gte: Math.max(0, -balanceChange), $lte: Number.MAX_SAFE_INTEGER - Math.max(0, balanceChange) },
@@ -32,6 +42,7 @@ export function tradeStatusUpdate({ userId, tradeId, version, status, amount, re
     update: {
       $inc: { balance: balanceChange },
       $set: {
+        ...(closing ? { "purchases.$.realizedPnl": pnl.realizedPnl, "purchases.$.unrealizedPnl": pnl.unrealizedPnl } : {}),
         "purchases.$.settledAmount": settlement,
         "purchases.$.status": status,
         "purchases.$.statusVersion": version + 1,

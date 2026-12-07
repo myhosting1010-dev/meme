@@ -20,6 +20,8 @@ function fixture(overrides = {}) {
       account.balance += update.$inc.balance;
       trade.status = update.$set["purchases.$.status"];
       trade.statusVersion = update.$set["purchases.$.statusVersion"];
+      trade.realizedPnl = update.$set["purchases.$.realizedPnl"];
+      trade.unrealizedPnl = update.$set["purchases.$.unrealizedPnl"];
       return { balance: account.balance };
     },
   };
@@ -32,12 +34,25 @@ test("user close settles signed PNL and retries do not credit twice", async () =
   assert.equal(result.status, 200);
   assert.equal(result.body.balance, 16500);
   assert.equal(result.body.balanceChange, 11500);
+  assert.equal(result.body.realizedPnl, 1500);
+  assert.equal(result.body.unrealizedPnl, 0);
   assert.equal(state.account.purchases[0].status, "closed");
+  assert.equal(state.account.purchases[0].realizedPnl, 1500);
+  assert.equal(state.account.purchases[0].unrealizedPnl, 0);
   const replay = await closeUserTrade(request, state.collection);
   assert.equal(replay.body.alreadyClosed, true);
   assert.equal(replay.body.balance, 16500);
   assert.equal(replay.body.balanceChange, 0);
+  assert.equal(replay.body.realizedPnl, 1500);
+  assert.equal(replay.body.unrealizedPnl, 0);
   assert.equal(state.writes(), 1);
+});
+test("previously closed trades display their settled PNL without another write", async () => {
+  const state = fixture({ status: "closed", realizedPnl: 0, unrealizedPnl: -900000 });
+  const result = await closeUserTrade({ userId, tradeId, version: 0 }, state.collection);
+  assert.equal(result.body.realizedPnl, -900000);
+  assert.equal(result.body.unrealizedPnl, 0);
+  assert.equal(state.writes(), 0);
 });
 test("another user's trade cannot be closed", async () => {
   const state = fixture();

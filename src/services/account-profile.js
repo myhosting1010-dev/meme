@@ -3,6 +3,7 @@ import { User } from "@/models/user";
 import { Transaction } from "@/models/transaction";
 import { authDatabase } from "@/lib/auth/session";
 import { listUserTransactions } from "@/services/transactions";
+import { tradePnlForStatus } from "@/schemas/trade-status";
 
 export async function getAccountProfile(userId) {
   await authDatabase();
@@ -19,7 +20,7 @@ export async function getAccountProfile(userId) {
       id: trade._id.toString(), coinName: trade.coinName, symbol: trade.symbol,
       amount: trade.amount, priceUsd: trade.priceUsd, marketCap: trade.marketCap, quantity: trade.quantity,
       status: trade.status ?? "open", statusVersion: trade.statusVersion ?? 0,
-      realizedPnl: trade.realizedPnl ?? 0, unrealizedPnl: trade.unrealizedPnl ?? 0,
+      ...tradePnlForStatus(trade),
     })),
     ...history,
   };

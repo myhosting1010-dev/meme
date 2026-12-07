@@ -52,7 +52,7 @@ export function TradesManager() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to change trade status.");
-      setTrades((current) => current.map((item) => item.id === data.tradeId ? { ...item, status: data.status, statusVersion: data.statusVersion } : item));
+      setTrades((current) => current.map((item) => item.id === data.tradeId ? { ...item, status: data.status, statusVersion: data.statusVersion, realizedPnl: data.realizedPnl, unrealizedPnl: data.unrealizedPnl } : item));
       setNotice((data.status === "closed" ? "Trade closed. " : "Trade opened. ") + money(Math.abs(data.balanceChange)) + (data.balanceChange < 0 ? " deducted from " : " added to ") + data.username + "'s balance. Updated available balance: " + money(data.balance) + ".");
     } catch (cause) { setActionError(cause.message || "Unable to reach the trade service."); }
     finally { inFlight.current = false; setBusy(false); setPendingTradeId(null); }
@@ -96,7 +96,7 @@ export function TradesManager() {
           <td className={trade.realizedPnl < 0 ? styles.loss : styles.gain}>{pnl(trade.realizedPnl)}</td>
           <td className={trade.unrealizedPnl < 0 ? styles.loss : styles.gain}>{pnl(trade.unrealizedPnl)}</td>
           <td>{new Date(trade.createdAt).toLocaleString()}</td>
-          <td><div className={styles.actions}><span className={trade.status === "closed" ? styles.subtext : styles.gain}>{trade.status === "closed" ? "Closed" : "Open"}</span><button className="button" type="button" disabled={busy} aria-busy={pendingTradeId === trade.id} onClick={() => changeStatus(trade)}>{pendingTradeId === trade.id ? (trade.status === "closed" ? "Opening..." : "closing...") : (trade.status === "closed" ? "Open" : "Close")}</button><button className="button" type="button" disabled={busy} onClick={() => { setFormError(""); setEditor(trade); }}><Pencil size={15} aria-hidden="true" /> Edit PNL</button></div></td>
+          <td><div className={styles.actions}><span className={trade.status === "closed" ? styles.subtext : styles.gain}>{trade.status === "closed" ? "Closed" : "Open"}</span><button className="button" type="button" disabled={busy} aria-busy={pendingTradeId === trade.id} onClick={() => changeStatus(trade)}>{pendingTradeId === trade.id ? (trade.status === "closed" ? "Opening..." : "closing...") : (trade.status === "closed" ? "Open" : "Close")}</button><button className="button" type="button" disabled={busy || trade.status === "closed"} onClick={() => { setFormError(""); setEditor(trade); }}><Pencil size={15} aria-hidden="true" /> Edit PNL</button></div></td>
         </tr>)}</tbody></table></div> : <div className={styles.empty}>No trades have been made yet.</div>}
     {pagination?.totalPages > 1 && <nav className={styles.pagination} aria-label="Trade pages"><button className="button" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>Previous</button><span>Page {page} of {pagination.totalPages}</span><button className="button" disabled={page >= pagination.totalPages} onClick={() => setPage((n) => n + 1)}>Next</button></nav>}
     <dialog ref={dialog} className={styles.dialog} aria-labelledby="trade-pnl-title" onClose={() => setEditor(null)} onCancel={(event) => { if (busy) event.preventDefault(); }} onClick={(event) => { if (event.target === event.currentTarget && !busy) setEditor(null); }}>
