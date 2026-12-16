@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
-import { closeUserTrade } from "../../src/services/close-user-trade.js";
+import { closeUserTrade as close } from "../../src/services/close-user-trade.js";
 
+const closeUserTrade = (request, collection) => close(request, collection, async () => 10);
 const userId = "a".repeat(24), tradeId = "b".repeat(24);
 function fixture(overrides = {}) {
-  const trade = { _id: new mongoose.Types.ObjectId(tradeId), amount: 10000, realizedPnl: 2000, unrealizedPnl: -500, status: "open", statusVersion: 0, ...overrides };
+  const trade = { _id: new mongoose.Types.ObjectId(tradeId), priceUsd: 10, quantity: 10, amount: 10000, realizedPnl: 2000, unrealizedPnl: -500, status: "open", statusVersion: 0, ...overrides };
   const account = { balance: 5000, purchases: [trade] };
   let writes = 0;
   const collection = {
@@ -72,4 +73,18 @@ test("losses exceeding available funds leave the trade open", async () => {
   assert.equal(result.status, 409);
   assert.equal(state.account.balance, 5000);
   assert.equal(state.account.purchases[0].status, "open");
+});
+
+test("closing includes fresh market movement and both adjustments once", async () => {
+  const state = fixture();
+  const result = await close({ userId, tradeId, version: 0 }, state.collection, async () => 12);
+  assert.equal(result.body.balanceChange, 13500);
+  assert.equal(result.body.realizedPnl, 3500);
+});
+
+test("quote outage leaves the trade open", async () => {
+  const state = fixture();
+  const result = await close({ userId, tradeId, version: 0 }, state.collection, async () => { throw Error(); });
+  assert.equal(result.status, 503);
+  assert.equal(state.writes(), 0);
 });

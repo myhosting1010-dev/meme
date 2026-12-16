@@ -1,10 +1,11 @@
+import { marketQuote, valuation, recordMarketSettlement } from "./trade-market.js";
 import mongoose from "mongoose";
 import { User } from "../models/user.js";
 import { tradePnlForStatus, tradeStatusUpdate } from "../schemas/trade-status.js";
 
 // The native collection uses the explicit settlement fields even if an older
 // Mongoose model is still cached by a long-running development server.
-export async function closeUserTrade({ userId, tradeId, version }, collection = User.collection) {
+export async function closeUserTrade({ userId, tradeId, version }, collection = User.collection, quote = marketQuote) {
   const ownerId = new mongoose.Types.ObjectId(userId);
   const purchaseId = new mongoose.Types.ObjectId(tradeId);
   const account = await collection.findOne({ _id: ownerId, "purchases._id": purchaseId }, { projection: { balance: 1, purchases: 1 } });
@@ -15,9 +16,14 @@ export async function closeUserTrade({ userId, tradeId, version }, collection = 
     balance, balanceChange, alreadyClosed, ...pnl,
   } });
   if (trade.status === "closed") return response(account.balance, 0, tradePnlForStatus(trade), true);
+  let price;
+  try { price = await quote(trade); }
+  catch { return { status: 503, body: { error: "Market price unavailable. Try closing again shortly." } }; }
   let operation;
   try {
-    operation = tradeStatusUpdate({ userId: ownerId, tradeId: purchaseId, adminId: ownerId, version, status: "closed", amount: trade.amount, realizedPnl: trade.realizedPnl ?? 0, unrealizedPnl: trade.unrealizedPnl ?? 0, pnlVersion: trade.pnlVersion ?? 0 });
+    const live = valuation(trade, price);
+    operation = tradeStatusUpdate({ userId: ownerId, tradeId: purchaseId, adminId: ownerId, version, status: "closed", amount: trade.amount, realizedPnl: trade.realizedPnl ?? 0, unrealizedPnl: live.unrealizedPnl, pnlVersion: trade.pnlVersion ?? 0 });
+    recordMarketSettlement(operation, trade, live.marketPnl);
   } catch {
     return { status: 422, body: { error: "This trade has invalid amount or PNL values. Please contact support." } };
   }

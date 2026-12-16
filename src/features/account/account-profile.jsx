@@ -25,6 +25,31 @@ export function AccountProfile({ profile, openDeposit = false }) {
   const [tradeResult, setTradeResult] = useState(null);
   const account = tradeResult?.source === profile ? tradeResult.account : profile;
 
+  const [stale, setStale] = useState(false);
+  const hasOpen = account.purchases?.some(t => t.status !== "closed");
+  useEffect(() => {
+    if (!hasOpen || pendingTrade || tab !== "trades") return;
+    const controller = new AbortController();
+    async function refresh() {
+      if (document.hidden || tradeInFlight.current) return;
+      try {
+        const response = await fetch("/api/trades", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (controller.signal.aborted || tradeInFlight.current) return;
+        setTradeResult({ source: profile, account: { ...profile, ...data } });
+        setStale(false);
+      } catch { if (!controller.signal.aborted) setStale(true); }
+    }
+    refresh();
+    const timer = setInterval(refresh, 15000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [profile, hasOpen, pendingTrade, tab]);
+
+  const positions = account.purchases?.filter(t => t.status !== "closed") ?? [];
+  const priced = positions.every(t => t.currentPrice != null);
+  const portfolio = positions.reduce((total, t) => total + t.amount + t.realizedPnl + (t.unrealizedPnl ?? 0), account.balance);
+
   async function changeTradeStatus(trade) {
     if (tradeInFlight.current || trade.status === "closed") return;
     tradeInFlight.current = true; setPendingTrade(trade.id); setTradeError(""); setMessage("");
@@ -42,16 +67,23 @@ export function AccountProfile({ profile, openDeposit = false }) {
     finally { tradeInFlight.current = false; setPendingTrade(null); }
   }
   useEffect(() => {
-    if (window.location.hash === "#history-panel") {
-      setTab("history");
-      window.requestAnimationFrame(() => document.getElementById("history-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
-    }
-    const toast = window.sessionStorage.getItem("account-toast");
-    if (!toast) return;
-    window.sessionStorage.removeItem("account-toast");
-    setMessage(toast);
-    const timer = window.setTimeout(() => setMessage(""), 6000);
-    return () => window.clearTimeout(timer);
+    let timer, scroll;
+    const frame = window.requestAnimationFrame(() => {
+      if (window.location.hash === "#history-panel") {
+        setTab("history");
+        scroll = window.requestAnimationFrame(() => document.getElementById("history-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      }
+      const toast = window.sessionStorage.getItem("account-toast");
+      if (!toast) return;
+      window.sessionStorage.removeItem("account-toast");
+      setMessage(toast);
+      timer = window.setTimeout(() => setMessage(""), 6000);
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.cancelAnimationFrame(scroll);
+      window.clearTimeout(timer);
+    };
   }, []);
   return <section className={styles.page}>
     <header className={styles.header}><Link href="/" className={styles.back}><ArrowLeft size={21} />Back to Dashboard</Link><h1>Account Profile</h1></header>
@@ -68,18 +100,28 @@ export function AccountProfile({ profile, openDeposit = false }) {
     <div className={styles.tabs} role="tablist" aria-label="Account activity"><button type="button" id="trades-tab" role="tab" aria-selected={tab === "trades"} aria-controls="trades-panel" tabIndex={tab === "trades" ? 0 : -1} onClick={() => setTab("trades")} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "End"].includes(event.key)) { event.preventDefault(); setTab("history"); document.getElementById("history-tab").focus(); } }}>Trades</button><button type="button" id="history-tab" role="tab" aria-selected={tab === "history"} aria-controls="history-panel" tabIndex={tab === "history" ? 0 : -1} onClick={() => setTab("history")} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "Home"].includes(event.key)) { event.preventDefault(); setTab("trades"); document.getElementById("trades-tab").focus(); } }}>Transaction History</button></div>
     <div id="trades-panel" role="tabpanel" aria-labelledby="trades-tab" hidden={tab !== "trades"} tabIndex={0} className={styles.tablePanel}>
 
-      <p className={styles.tradeHelp}>Closing adds the trade amount plus realized and unrealized PNL to your available balance.</p>
+      <p className={styles.tradeHelp}>{hasOpen && <>Portfolio including cash and adjustments <strong>{priced ? money(portfolio) : "Pending prices"}</strong><br /></>}
+        {stale ? "Refresh failed. Displayed values may be outdated. " : "Open trades refresh every 15 seconds. "}
+        Closing uses a fresh market price plus any admin adjustments.</p>
       <div className={styles.tableScroll}><table>
-        <thead><tr><th>Coin</th><th>Entry price</th><th>Amount USD</th><th>UnRealized PNL</th><th>Realized PNL</th><th>Status / Action</th></tr></thead>
+        <thead><tr><th>Coin</th><th>Entry price</th><th>Current price</th><th>Invested</th><th>Market value</th><th>Unrealized PNL</th><th>Realized PNL</th><th>Status / Action</th></tr></thead>
         <tbody>{account.purchases?.length ? account.purchases.map((trade) => <tr key={trade.id}>
           <td>{trade.coinName}<br /><small>{new Intl.NumberFormat("en-US", { maximumSignificantDigits: 10 }).format(trade.quantity)} {trade.symbol}</small></td>
           <td>{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: 8 }).format(trade.priceUsd)}</td>
-          <td>{money(trade.amount)}</td><td className={pnlClass(trade.unrealizedPnl)}>{signedMoney(trade.unrealizedPnl ?? 0)}</td><td className={pnlClass(trade.realizedPnl)}>{signedMoney(trade.realizedPnl ?? 0)}</td><td><div className={styles.tradeActions}><span className={trade.status === "closed" ? styles.closedTrade : styles.openTrade}>{trade.status === "closed" ? "Closed" : "Open"}</span>
+          <td>{trade.status === "closed" ? "-" : trade.currentPrice == null ? (trade.currentPrice === null ? "Unavailable" : "...") : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: 8 }).format(trade.currentPrice)}</td>
+          <td>{money(trade.amount)}</td>
+          <td>{trade.status === "closed" || trade.marketValue == null ? "-" : money(trade.marketValue)}</td>
+          <td className={pnlClass(trade.unrealizedPnl)}>
+            {trade.status === "closed" ? "-" : trade.currentPrice == null ? "-" : <>
+              {signedMoney(trade.unrealizedPnl)} ({(100 * trade.unrealizedPnl / trade.amount).toFixed(2)}%)
+              {trade.adjustment !== 0 && <><br /><small>Includes admin adjustment {signedMoney(trade.adjustment)}</small></>}
+            </>}
+          </td><td className={pnlClass(trade.realizedPnl)}>{signedMoney(trade.realizedPnl ?? 0)}</td><td><div className={styles.tradeActions}><span className={trade.status === "closed" ? styles.closedTrade : styles.openTrade}>{trade.status === "closed" ? "Closed" : "Open"}</span>
 
             {trade.status !== "closed" && <button type="button" disabled={Boolean(pendingTrade)} className={styles.closeButton} onClick={() => changeTradeStatus(trade)} aria-label={"Close " + trade.coinName + " trade"}>{pendingTrade === trade.id ? "Closing..." : "Close"}</button>}
 
           </div></td>
-        </tr>) : <tr><td colSpan={6}><div className={styles.empty}><BriefcaseBusiness size={56} aria-hidden="true" /><p>No trades active.</p></div></td></tr>}</tbody>
+        </tr>) : <tr><td colSpan={8}><div className={styles.empty}><BriefcaseBusiness size={56} aria-hidden="true" /><p>No trades active.</p></div></td></tr>}</tbody>
       </table></div>
     </div>
     <TransactionHistory key={historyRefresh} initialData={{ transactions: profile.transactions, pagination: profile.pagination }} active={tab === "history"} refreshKey={historyRefresh} />

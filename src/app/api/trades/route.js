@@ -1,3 +1,4 @@
+import { valueTrades } from "@/services/trade-market";
 import mongoose from "mongoose";
 import { userTradeStatusSchema } from "@/schemas/trade-status";
 import { closeUserTrade } from "@/services/close-user-trade";
@@ -10,6 +11,22 @@ import { fetchCoinPair } from "@/services/dexscreener-data";
 export const runtime = "nodejs";
 const json = (body, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const insufficient = () => json({ error: "Insufficient balance. Deposit to make a purchase." }, 409);
+
+export async function GET() {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return json({ error: "Sign in to view trades." }, 401);
+    const account = await User.findById(user.id).select("balance purchases").lean();
+    if (!account) return json({ error: "Account unavailable." }, 404);
+    const trades = account.purchases ?? [];
+    const values = await valueTrades(trades);
+    return json({ balance: account.balance, purchases: trades.map((trade, i) => ({
+      id: String(trade._id), coinName: trade.coinName, symbol: trade.symbol,
+      priceUsd: trade.priceUsd, amount: trade.amount, quantity: trade.quantity,
+      status: trade.status ?? "open", statusVersion: trade.statusVersion ?? 0, ...values[i],
+    })) });
+  } catch { return json({ error: "Unable to refresh prices." }, 503); }
+}
 
 export async function POST(request) {
   const url = new URL(request.url);

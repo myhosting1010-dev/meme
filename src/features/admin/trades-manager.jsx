@@ -26,15 +26,18 @@ export function TradesManager() {
   const requestKey = `${page}:${retry}`;
 
   useEffect(() => {
+    if (busy || editor) return;
     const controller = new AbortController();
-    fetch(`/api/admin/trades?page=${page}`, { cache: "no-store", signal: controller.signal })
+    const refresh = () => fetch(`/api/admin/trades?page=${page}`, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Unable to load trades.");
         if (!controller.signal.aborted) { setTrades(data.trades); setPagination(data.pagination); setError(""); setLoadedKey(requestKey); }
       }).catch((cause) => { if (!controller.signal.aborted) { setError(cause.message); setLoadedKey(requestKey); } });
-    return () => controller.abort();
-  }, [page, requestKey]);
+    refresh();
+    const timer = setInterval(refresh, 15000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [page, requestKey, busy, editor]);
 
   useEffect(() => {
     if (editor) dialog.current?.showModal();
@@ -52,7 +55,7 @@ export function TradesManager() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to change trade status.");
-      setTrades((current) => current.map((item) => item.id === data.tradeId ? { ...item, status: data.status, statusVersion: data.statusVersion, realizedPnl: data.realizedPnl, unrealizedPnl: data.unrealizedPnl } : item));
+      setTrades((current) => current.map((item) => item.id === data.tradeId ? { ...item, status: data.status, statusVersion: data.statusVersion, realizedPnl: data.realizedPnl, unrealizedPnl: data.status === "open" ? null : data.unrealizedPnl } : item));
       setNotice((data.status === "closed" ? "Trade closed. " : "Trade opened. ") + money(Math.abs(data.balanceChange)) + (data.balanceChange < 0 ? " deducted from " : " added to ") + data.username + "'s balance. Updated available balance: " + money(data.balance) + ".");
     } catch (cause) { setActionError(cause.message || "Unable to reach the trade service."); }
     finally { inFlight.current = false; setBusy(false); setPendingTradeId(null); }
@@ -66,7 +69,7 @@ export function TradesManager() {
     try {
       const response = await fetch("/api/admin/trades", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: editor.userId, tradeId: editor.id, version: editor.pnlVersion, realizedPnl: form.get("realizedPnl"), unrealizedPnl: form.get("unrealizedPnl") }),
+        body: JSON.stringify({ userId: editor.userId, tradeId: editor.id, version: editor.pnlVersion, keepAdjustment: form.get("unrealizedPnl") === signedInput(editor.unrealizedPnl), realizedPnl: form.get("realizedPnl"), unrealizedPnl: form.get("unrealizedPnl") }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to update PNL.");
@@ -94,15 +97,15 @@ export function TradesManager() {
           <td>{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(trade.marketCap)}</td>
           <td>{money(trade.amount)}</td>
           <td className={trade.realizedPnl < 0 ? styles.loss : styles.gain}>{pnl(trade.realizedPnl)}</td>
-          <td className={trade.unrealizedPnl < 0 ? styles.loss : styles.gain}>{pnl(trade.unrealizedPnl)}</td>
+          <td className={trade.unrealizedPnl < 0 ? styles.loss : styles.gain}>{trade.unrealizedPnl == null ? "Unavailable" : pnl(trade.unrealizedPnl)}</td>
           <td>{new Date(trade.createdAt).toLocaleString()}</td>
-          <td><div className={styles.actions}><span className={trade.status === "closed" ? styles.subtext : styles.gain}>{trade.status === "closed" ? "Closed" : "Open"}</span><button className="button" type="button" disabled={busy} aria-busy={pendingTradeId === trade.id} onClick={() => changeStatus(trade)}>{pendingTradeId === trade.id ? (trade.status === "closed" ? "Opening..." : "closing...") : (trade.status === "closed" ? "Open" : "Close")}</button><button className="button" type="button" disabled={busy || trade.status === "closed"} onClick={() => { setFormError(""); setEditor(trade); }}><Pencil size={15} aria-hidden="true" /> Edit PNL</button></div></td>
+          <td><div className={styles.actions}><span className={trade.status === "closed" ? styles.subtext : styles.gain}>{trade.status === "closed" ? "Closed" : "Open"}</span><button className="button" type="button" disabled={busy} aria-busy={pendingTradeId === trade.id} onClick={() => changeStatus(trade)}>{pendingTradeId === trade.id ? (trade.status === "closed" ? "Opening..." : "closing...") : (trade.status === "closed" ? "Open" : "Close")}</button><button className="button" type="button" disabled={busy || trade.status === "closed" || trade.unrealizedPnl == null} onClick={() => { setFormError(""); setEditor(trade); }}><Pencil size={15} aria-hidden="true" /> Edit PNL</button></div></td>
         </tr>)}</tbody></table></div> : <div className={styles.empty}>No trades have been made yet.</div>}
     {pagination?.totalPages > 1 && <nav className={styles.pagination} aria-label="Trade pages"><button className="button" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>Previous</button><span>Page {page} of {pagination.totalPages}</span><button className="button" disabled={page >= pagination.totalPages} onClick={() => setPage((n) => n + 1)}>Next</button></nav>}
     <dialog ref={dialog} className={styles.dialog} aria-labelledby="trade-pnl-title" onClose={() => setEditor(null)} onCancel={(event) => { if (busy) event.preventDefault(); }} onClick={(event) => { if (event.target === event.currentTarget && !busy) setEditor(null); }}>
       {editor && <form className={styles.form} onSubmit={submit}>
         <header><h2 id="trade-pnl-title">Edit trade PNL</h2><button className={styles.close} type="button" disabled={busy} aria-label="Close" onClick={() => setEditor(null)}><X size={20} /></button></header>
-        <p className={styles.confirm}>{editor.username} · {editor.coinName}<br />Set the PNL totals in USD. Use + for profit and - for loss. For example, +25.00 or -10.50. These signed values are included when closing the trade. Editing PNL does not change a previously settled balance.</p>
+        <p className={styles.confirm}>{editor.username} · {editor.coinName}<br />Changing unrealized PNL sets its value at the market price when saved. Future price changes apply from there. Use + for profit and - for loss. For example, +25.00 or -10.50. These signed values are included when closing the trade. Editing PNL does not change a previously settled balance.</p>
         <label>Realized PNL (USD)<input name="realizedPnl" type="text" required maxLength={22} disabled={busy} defaultValue={signedInput(editor.realizedPnl)} placeholder="+0.00" /></label>
         <label>Unrealized PNL (USD)<input name="unrealizedPnl" type="text" required maxLength={22} disabled={busy} defaultValue={signedInput(editor.unrealizedPnl)} placeholder="-0.00" /></label>
         {formError && <p className={styles.error} role="alert">{formError}</p>}

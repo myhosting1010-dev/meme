@@ -12,6 +12,7 @@ export const tradePnlSchema = z.object({
   userId: z.string().regex(/^[a-f0-9]{24}$/i),
   tradeId: z.string().regex(/^[a-f0-9]{24}$/i),
   version: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1),
+  keepAdjustment: z.boolean().optional(),
   realizedPnl: signedUsd,
   unrealizedPnl: signedUsd,
 }).strict();
