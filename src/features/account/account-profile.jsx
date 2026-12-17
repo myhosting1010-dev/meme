@@ -100,9 +100,9 @@ export function AccountProfile({ profile, openDeposit = false }) {
     <div className={styles.tabs} role="tablist" aria-label="Account activity"><button type="button" id="trades-tab" role="tab" aria-selected={tab === "trades"} aria-controls="trades-panel" tabIndex={tab === "trades" ? 0 : -1} onClick={() => setTab("trades")} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "End"].includes(event.key)) { event.preventDefault(); setTab("history"); document.getElementById("history-tab").focus(); } }}>Trades</button><button type="button" id="history-tab" role="tab" aria-selected={tab === "history"} aria-controls="history-panel" tabIndex={tab === "history" ? 0 : -1} onClick={() => setTab("history")} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "Home"].includes(event.key)) { event.preventDefault(); setTab("trades"); document.getElementById("trades-tab").focus(); } }}>Transaction History</button></div>
     <div id="trades-panel" role="tabpanel" aria-labelledby="trades-tab" hidden={tab !== "trades"} tabIndex={0} className={styles.tablePanel}>
 
-      <p className={styles.tradeHelp}>{hasOpen && <>Portfolio including cash and adjustments <strong>{priced ? money(portfolio) : "Pending prices"}</strong><br /></>}
+      <p className={styles.tradeHelp}>{hasOpen && <>Portfolio value <strong>{priced ? money(portfolio) : "Pending prices"}</strong><br /></>}
         {stale ? "Refresh failed. Displayed values may be outdated. " : "Open trades refresh every 15 seconds. "}
-        Closing uses a fresh market price plus any admin adjustments.</p>
+        The market price is refreshed at closing.</p>
       <div className={styles.tableScroll}><table>
         <thead><tr><th>Coin</th><th>Entry price</th><th>Current price</th><th>Invested</th><th>Market value</th><th>Unrealized PNL</th><th>Realized PNL</th><th>Status / Action</th></tr></thead>
         <tbody>{account.purchases?.length ? account.purchases.map((trade) => <tr key={trade.id}>
@@ -114,7 +114,6 @@ export function AccountProfile({ profile, openDeposit = false }) {
           <td className={pnlClass(trade.unrealizedPnl)}>
             {trade.status === "closed" ? "-" : trade.currentPrice == null ? "-" : <>
               {signedMoney(trade.unrealizedPnl)} ({(100 * trade.unrealizedPnl / trade.amount).toFixed(2)}%)
-              {trade.adjustment !== 0 && <><br /><small>Includes admin adjustment {signedMoney(trade.adjustment)}</small></>}
             </>}
           </td><td className={pnlClass(trade.realizedPnl)}>{signedMoney(trade.realizedPnl ?? 0)}</td><td><div className={styles.tradeActions}><span className={trade.status === "closed" ? styles.closedTrade : styles.openTrade}>{trade.status === "closed" ? "Closed" : "Open"}</span>
 

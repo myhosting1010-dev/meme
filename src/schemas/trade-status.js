@@ -34,7 +34,7 @@ export function tradeStatusUpdate({ userId, tradeId, version, status, amount, re
       balance: { $gte: Math.max(0, -balanceChange), $lte: Number.MAX_SAFE_INTEGER - Math.max(0, balanceChange) },
       purchases: { $elemMatch: {
         _id: tradeId, amount,
-        ...(closing ? { $and: [pnlVersion === 0 ? { $or: [{ pnlVersion: 0 }, { pnlVersion: { $exists: false } }] } : { pnlVersion }] } : {}),
+        $and: [pnlVersion === 0 ? { $or: [{ pnlVersion: 0 }, { pnlVersion: { $exists: false } }] } : { pnlVersion }],
         status: closing ? { $ne: "closed" } : "closed",
         ...(version === 0 ? { $or: [{ statusVersion: 0 }, { statusVersion: { $exists: false } }] } : { statusVersion: version }),
       } },

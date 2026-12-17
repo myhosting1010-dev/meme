@@ -65,14 +65,20 @@ export async function PATCH(request) {
     const account = await User.findOne({ _id: userId, "purchases._id": tradeId }).select("+purchases").lean();
     const trade = account?.purchases.find(item => String(item._id) === tradeId.toLowerCase());
     if (!trade) return adminJson({ error: "Trade not found." }, 404);
-    let live;
-    try { live = valuation(trade, await marketQuote(trade)); }
-    catch { return adminJson({ error: "Market price unavailable. Try saving again shortly." }, 503); }
-    const adjustment = parsed.data.keepAdjustment ? live.adjustment : unrealizedPnl - live.marketPnl;
-    if (!Number.isSafeInteger(adjustment)) return adminJson({ error: "Adjustment too large." }, 422);
+    const closed = trade.status === "closed";
+    const { statusVersion, keepAdjustment } = parsed.data;
+    if ((trade.statusVersion ?? 0) !== statusVersion || (closed && unrealizedPnl !== 0))
+      return adminJson({ error: "Trade status changed. Refresh and retry." }, 409);
+    let adjustment = closed ? 0 : trade.unrealizedPnl ?? 0;
+    if (!closed && !keepAdjustment) {
+      try { adjustment = unrealizedPnl - valuation(trade, await marketQuote(trade)).marketPnl; }
+      catch { return adminJson({ error: "Market price unavailable. Try saving again shortly." }, 503); }
+      if (!Number.isSafeInteger(adjustment)) return adminJson({ error: "Adjustment too large." }, 422);
+    }
+    const statusFilter = statusVersion === 0 ? { $or: [{ statusVersion: 0 }, { statusVersion: { $exists: false } }] } : { statusVersion };
     const versionFilter = version === 0 ? { $or: [{ pnlVersion: 0 }, { pnlVersion: { $exists: false } }] } : { pnlVersion: version };
     const result = await User.updateOne({
-      _id: userId, purchases: { $elemMatch: { _id: new mongoose.Types.ObjectId(tradeId), status: { $ne: "closed" }, ...versionFilter } },
+      _id: userId, purchases: { $elemMatch: { _id: new mongoose.Types.ObjectId(tradeId), status: closed ? "closed" : { $ne: "closed" }, $and: [statusFilter, versionFilter] } },
     }, { $set: {
       "purchases.$.realizedPnl": realizedPnl,
       "purchases.$.unrealizedPnl": adjustment,
@@ -84,7 +90,7 @@ export async function PATCH(request) {
       const exists = await User.exists({ _id: userId, "purchases._id": tradeId });
       return adminJson({ error: exists ? "This trade has changed. Reload the list before editing it again." : "Trade not found." }, exists ? 409 : 404);
     }
-    return adminJson({ tradeId, realizedPnl, unrealizedPnl: live.marketPnl + adjustment, pnlVersion: version + 1 });
+    return adminJson({ tradeId, realizedPnl, unrealizedPnl: keepAdjustment && !closed ? null : unrealizedPnl, pnlVersion: version + 1 });
   } catch (error) { return adminFailure(error); }
 }
 

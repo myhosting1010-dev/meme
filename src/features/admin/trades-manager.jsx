@@ -69,11 +69,11 @@ export function TradesManager() {
     try {
       const response = await fetch("/api/admin/trades", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: editor.userId, tradeId: editor.id, version: editor.pnlVersion, keepAdjustment: form.get("unrealizedPnl") === signedInput(editor.unrealizedPnl), realizedPnl: form.get("realizedPnl"), unrealizedPnl: form.get("unrealizedPnl") }),
+        body: JSON.stringify({ userId: editor.userId, tradeId: editor.id, version: editor.pnlVersion, statusVersion: editor.statusVersion, keepAdjustment: !form.has("unrealizedPnl") || form.get("unrealizedPnl") === signedInput(editor.unrealizedPnl), realizedPnl: form.get("realizedPnl"), unrealizedPnl: form.get("unrealizedPnl") ?? "0" }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Unable to update PNL.");
-      setTrades((current) => current.map((trade) => trade.id === data.tradeId ? { ...trade, realizedPnl: data.realizedPnl, unrealizedPnl: data.unrealizedPnl, pnlVersion: data.pnlVersion } : trade));
+      setTrades((current) => current.map((trade) => trade.id === data.tradeId ? { ...trade, realizedPnl: data.realizedPnl, unrealizedPnl: data.unrealizedPnl ?? trade.unrealizedPnl, pnlVersion: data.pnlVersion } : trade));
       setEditor(null); setNotice("Trade PNL updated.");
     } catch (cause) { setFormError(cause.message || "Unable to reach the trade service."); }
     finally { inFlight.current = false; setBusy(false); }
@@ -99,15 +99,15 @@ export function TradesManager() {
           <td className={trade.realizedPnl < 0 ? styles.loss : styles.gain}>{pnl(trade.realizedPnl)}</td>
           <td className={trade.unrealizedPnl < 0 ? styles.loss : styles.gain}>{trade.unrealizedPnl == null ? "Unavailable" : pnl(trade.unrealizedPnl)}</td>
           <td>{new Date(trade.createdAt).toLocaleString()}</td>
-          <td><div className={styles.actions}><span className={trade.status === "closed" ? styles.subtext : styles.gain}>{trade.status === "closed" ? "Closed" : "Open"}</span><button className="button" type="button" disabled={busy} aria-busy={pendingTradeId === trade.id} onClick={() => changeStatus(trade)}>{pendingTradeId === trade.id ? (trade.status === "closed" ? "Opening..." : "closing...") : (trade.status === "closed" ? "Open" : "Close")}</button><button className="button" type="button" disabled={busy || trade.status === "closed" || trade.unrealizedPnl == null} onClick={() => { setFormError(""); setEditor(trade); }}><Pencil size={15} aria-hidden="true" /> Edit PNL</button></div></td>
+          <td><div className={styles.actions}><span className={trade.status === "closed" ? styles.subtext : styles.gain}>{trade.status === "closed" ? "Closed" : "Open"}</span><button className="button" type="button" disabled={busy} aria-busy={pendingTradeId === trade.id} onClick={() => changeStatus(trade)}>{pendingTradeId === trade.id ? (trade.status === "closed" ? "Opening..." : "closing...") : (trade.status === "closed" ? "Open" : "Close")}</button><button className="button" type="button" disabled={busy} onClick={() => { setFormError(""); setEditor(trade); }}><Pencil size={15} aria-hidden="true" /> Edit PNL</button></div></td>
         </tr>)}</tbody></table></div> : <div className={styles.empty}>No trades have been made yet.</div>}
     {pagination?.totalPages > 1 && <nav className={styles.pagination} aria-label="Trade pages"><button className="button" disabled={page <= 1} onClick={() => setPage((n) => n - 1)}>Previous</button><span>Page {page} of {pagination.totalPages}</span><button className="button" disabled={page >= pagination.totalPages} onClick={() => setPage((n) => n + 1)}>Next</button></nav>}
     <dialog ref={dialog} className={styles.dialog} aria-labelledby="trade-pnl-title" onClose={() => setEditor(null)} onCancel={(event) => { if (busy) event.preventDefault(); }} onClick={(event) => { if (event.target === event.currentTarget && !busy) setEditor(null); }}>
       {editor && <form className={styles.form} onSubmit={submit}>
         <header><h2 id="trade-pnl-title">Edit trade PNL</h2><button className={styles.close} type="button" disabled={busy} aria-label="Close" onClick={() => setEditor(null)}><X size={20} /></button></header>
-        <p className={styles.confirm}>{editor.username} · {editor.coinName}<br />Changing unrealized PNL sets its value at the market price when saved. Future price changes apply from there. Use + for profit and - for loss. For example, +25.00 or -10.50. These signed values are included when closing the trade. Editing PNL does not change a previously settled balance.</p>
+        <p className={styles.confirm}>{editor.username} · {editor.coinName}<br />{editor.status === "closed" ? "Only realized PNL can be corrected. The settled balance stays unchanged." : editor.unrealizedPnl == null ? "Live price unavailable. You can edit realized PNL now. Unrealized PNL will refresh when pricing resumes." : "Unrealized PNL is set at the current price when saved and moves with the market. Both values count at closing."} Enter a profit or loss in USD, such as +25.00 or -10.50.</p>
         <label>Realized PNL (USD)<input name="realizedPnl" type="text" required maxLength={22} disabled={busy} defaultValue={signedInput(editor.realizedPnl)} placeholder="+0.00" /></label>
-        <label>Unrealized PNL (USD)<input name="unrealizedPnl" type="text" required maxLength={22} disabled={busy} defaultValue={signedInput(editor.unrealizedPnl)} placeholder="-0.00" /></label>
+        {editor.status !== "closed" && editor.unrealizedPnl != null && <label>Unrealized PNL (USD)<input name="unrealizedPnl" type="text" required maxLength={22} disabled={busy} defaultValue={signedInput(editor.unrealizedPnl)} placeholder="-0.00" /></label>}
         {formError && <p className={styles.error} role="alert">{formError}</p>}
         <footer><button type="button" className="button" disabled={busy} onClick={() => setEditor(null)}>Cancel</button><button type="submit" className={styles.primary} disabled={busy}>{busy ? "Saving…" : "Save PNL"}</button></footer>
       </form>}
